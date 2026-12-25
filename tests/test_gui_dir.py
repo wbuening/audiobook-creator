@@ -82,6 +82,8 @@ cover_bytes = cover_buf.getvalue()
 
 # --- App starten und Auswahl simulieren (wie nach 'Verzeichnis wählen…') ---
 app = HoerbuchApp()
+check("Fenstertitel enthält Version %s" % mt.__version__,
+      mt.__version__ in app.title())
 app.input_kind = "dir"
 app.input_path = mdir
 app.dir_files = mt.collect_mp3_files(mdir)

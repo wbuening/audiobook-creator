@@ -2,6 +2,7 @@
 """Schneller Funktionstest für metadata_tool (ohne GUI)."""
 import io
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -29,6 +30,10 @@ def check(label, cond):
     if not cond:
         ok = False
 
+
+# 0) Versionsnummer
+check("Versionsnummer '%s' (Schema X.Y.Z)" % mt.__version__,
+      bool(re.match(r"^\d+\.\d+\.\d+$", mt.__version__)))
 
 # 1) Dateinamen-Parsing
 cases = [

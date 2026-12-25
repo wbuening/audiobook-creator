@@ -31,7 +31,7 @@ class HoerbuchApp(tk.Tk):
 
     def __init__(self):
         super().__init__()
-        self.title("Audiobook Creator")
+        self.title("Audiobook Creator %s" % mt.__version__)
         self.geometry("820x640")
         self.minsize(700, 560)
 
@@ -135,9 +135,13 @@ class HoerbuchApp(tk.Tk):
         # --- Fortschritt / Status ---
         self.progress = ttk.Progressbar(self, maximum=100)
         self.progress.pack(fill="x", padx=12, pady=(8, 2))
+        bottom = ttk.Frame(self)
+        bottom.pack(fill="x", padx=12, pady=(0, 8))
         self.status_var = tk.StringVar(value="Bereit. Bitte MP3-Datei auswählen.")
-        ttk.Label(self, textvariable=self.status_var, anchor="w").pack(
-            fill="x", padx=12, pady=(0, 8))
+        ttk.Label(bottom, textvariable=self.status_var, anchor="w").pack(
+            side="left", fill="x", expand=True)
+        ttk.Label(bottom, text="Version %s" % mt.__version__,
+                  foreground="gray").pack(side="right")
     # ------------------------------------------------------------ Aktionen
     def choose_file(self):
         path = filedialog.askopenfilename(
@@ -498,7 +502,7 @@ def _run_selftest():
     """
     import tempfile
     log_path = os.path.join(tempfile.gettempdir(), "hb_selftest.log")
-    lines = []
+    lines = ["Audiobook Creator %s - Selftest" % mt.__version__]
 
     def check(label, cond):
         lines.append(("PASS " if cond else "FAIL ") + label)
