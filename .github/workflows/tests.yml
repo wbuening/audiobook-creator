@@ -1,0 +1,20 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.9'
+      - name: Abhängigkeiten installieren
+        run: pip install -r requirements.txt
+      - name: Funktionstests (Kernlogik)
+        run: python tests/test_metadata.py
+      - name: Syntax-Check (GUI)
+        run: python -m py_compile audiobook_creator.py metadata_tool.py

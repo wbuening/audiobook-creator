@@ -1,0 +1,5 @@
+# Getestete Versionen (Python 3.9)
+mutagen==1.47.0
+imageio-ffmpeg==0.6.0
+requests==2.32.3
+Pillow==9.0.1
