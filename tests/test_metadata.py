@@ -2,6 +2,7 @@
 """Schneller Funktionstest für metadata_tool (ohne GUI)."""
 import io
 import os
+import shutil
 import subprocess
 import sys
 
@@ -16,6 +17,8 @@ from mutagen.mp4 import MP4
 import metadata_tool as mt
 
 TMP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_test_tmp")
+if os.path.isdir(TMP):  # Altbestände entfernen -> Test ist wiederholbar
+    shutil.rmtree(TMP)
 os.makedirs(TMP, exist_ok=True)
 ok = True
 
@@ -165,7 +168,7 @@ a6 = MP4(concat_out)
 check("Zusammenfügen: Tags/Cover/Kind gesetzt",
       a6.get("\xa9nam") == ["Dir Titel"] and a6.get("\xa9ART") == ["Dir Autor"]
       and a6.get("covr") is not None and a6.get("stik") == [10])
-check("Zusammenfügen: Länge ≈ 9 s (%.1f s)" % a6.info.length,
+check("Zusammenfügen: Länge ca. 9 s (%.1f s)" % a6.info.length,
       abs(a6.info.length - 9.0) < 1.5)
 check("Zusammenfügen: Listdatei aufgeräumt",
       not os.path.exists(concat_out + ".concat-list.txt"))

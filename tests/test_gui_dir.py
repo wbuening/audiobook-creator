@@ -108,7 +108,7 @@ def poll():
             check("Cover eingebettet", audio.get("covr") is not None)
             check("Hörbuch-Kind gesetzt", audio.get("stik") == [10])
             dur = audio.info.length
-            check("Länge ≈ 9 s (%.1f s)" % dur, abs(dur - 9.0) < 1.5)
+            check("Länge ca. 9 s (%.1f s)" % dur, abs(dur - 9.0) < 1.5)
             app.destroy()
             return
     if time.time() - t0 > 90:
