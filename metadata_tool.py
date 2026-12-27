@@ -23,10 +23,16 @@ from mutagen.id3 import APIC, ID3, ID3NoHeaderError, TIT2, TPE1
 from mutagen.mp3 import MP3
 from mutagen.mp4 import MP4, MP4Cover
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 USER_AGENT = {"User-Agent": "HoerbuchMetadataTool/1.0 (Python)"}
 REQUEST_TIMEOUT = 20  # Sekunden
+
+# Stille-Entfernung (MP3): Konfiguration
+SILENCE_NOISE_DB = -45       # Pegelschwelle: darunter gilt als Stille
+SILENCE_MIN_INTERVAL = 0.5   # Stille-Intervalle ab dieser Länge (s) zählen
+SILENCE_KEEP = 1.0           # erhaltene Stille je Ende (Sekunden)
+SILENCE_MIN_TOTAL = 10.0     # Gesamt-Stille (vorne + hinten), ab der geschnitten wird
 
 
 # ---------------------------------------------------------------------------
@@ -453,3 +459,150 @@ def make_output_path(src_path, extension):
     """Erzeugt den Ausgabepfad (gleicher Ordner, gleiche Basis, neue Endung)."""
     base = os.path.splitext(src_path)[0]
     return base + extension
+
+
+# ---------------------------------------------------------------------------
+# 6) Stille am Anfang/Ende entfernen (MP3, ohne Re-Kodierung)
+# ---------------------------------------------------------------------------
+
+def detect_silence(path, progress_callback=None):
+    """Erkennt zusammenhängende Stille direkt am Datei-Anfang und -Ende.
+
+    Liefert (vorne, hinten, dauer) in Sekunden. `vorne`/`hinten` sind die
+    Längen der Stille unterhalb von SILENCE_NOISE_DB am Anfang bzw. Ende der
+    Datei. `progress_callback` erhält optional den Fortschritt 0.0..1.0.
+    """
+    duration = None
+    try:
+        duration = MP3(path).info.length
+    except Exception:
+        pass
+
+    cmd = [get_ffmpeg_exe(), "-hide_banner", "-nostats", "-progress", "pipe:1",
+           "-i", path,
+           "-af", "silencedetect=noise=%sdB:d=%s"
+                  % (SILENCE_NOISE_DB, SILENCE_MIN_INTERVAL),
+           "-vn", "-f", "null", "-"]
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, text=True,
+                            encoding="utf-8", errors="replace")
+    starts, ends = [], []
+    last_frac = 0.0
+    if proc.stdout is not None:
+        for line in proc.stdout:
+            line = line.strip()
+            if line.startswith("out_time_ms="):
+                try:
+                    sec = int(line.split("=", 1)[1]) / 1000000
+                    if duration and progress_callback:
+                        frac = min(sec / duration, 1.0)
+                        if frac - last_frac >= 0.01:
+                            last_frac = frac
+                            progress_callback(frac)
+                except ValueError:
+                    pass
+            elif "silence_start:" in line:
+                try:
+                    starts.append(float(line.split("silence_start:")[1].split()[0]))
+                except (IndexError, ValueError):
+                    pass
+            elif "silence_end:" in line:
+                try:
+                    ends.append(float(line.split("silence_end:")[1].split()[0]))
+                except (IndexError, ValueError):
+                    pass
+    proc.wait()
+
+    # Anfangsstille: muss direkt bei ~0 beginnen
+    vorne = 0.0
+    if starts and ends and starts[0] <= 0.1:
+        vorne = ends[0]
+
+    # Endstille: muss (fast) bis zum Dateiende reichen
+    hinten = 0.0
+    if starts and duration:
+        last_start = starts[-1]
+        if len(ends) >= len(starts):
+            last_end = ends[len(starts) - 1]
+        else:
+            last_end = duration  # offene Stille am Dateiende
+        if last_end >= duration - 0.5:
+            hinten = duration - last_start
+
+    if progress_callback:
+        progress_callback(1.0)
+    return vorne, hinten, duration or 0.0
+
+
+def trim_mp3_silence(path, backup_path, progress_callback=None):
+    """Entfernt Stille am Anfang/Ende einer MP3-Datei – ohne Re-Kodierung.
+
+    Erkennt zuerst die Stille (siehe detect_silence). Liegt die Gesamt-Stille
+    unter SILENCE_MIN_TOTAL, wird NICHTS geändert und ein Ergebnis mit
+    status="skipped" zurückgeliefert (Verhalten wie „Funktion aus").
+
+    Sonst wird die Originaldatei nach `backup_path` umbenannt und unter dem
+    ursprünglichen Pfad eine geschnittene Kopie erzeugt; je SILENCE_KEEP
+    Sekunden Stille bleiben am Anfang und Ende erhalten. Der Schnitt erfolgt
+    per Stream-Copy (keine Re-Kodierung, Qualität bleibt identisch).
+
+    Returns:
+        dict: "status" ("skipped"/"trimmed"), erkannte Längen ("leading",
+        "trailing", "total"), entfernte Längen ("removed_front",
+        "removed_back", "removed_total") und bei Erfolg "backup".
+    """
+    vorne, hinten, dauer = detect_silence(path, progress_callback)
+    gesamt = vorne + hinten
+    result = {
+        "status": "skipped",
+        "leading": vorne,
+        "trailing": hinten,
+        "total": gesamt,
+        "removed_front": 0.0,
+        "removed_back": 0.0,
+        "removed_total": 0.0,
+    }
+    if gesamt < SILENCE_MIN_TOTAL:
+        return result
+    # Datei darf nicht (fast) nur aus Stille bestehen -> nichts Sinnvolles übrig
+    if dauer and (dauer - gesamt) < 1.0:
+        return result
+
+    removed_front = max(0.0, vorne - SILENCE_KEEP)
+    removed_back = max(0.0, hinten - SILENCE_KEEP)
+    if removed_front + removed_back <= 0:
+        return result  # nichts zu schneiden
+
+    ffmpeg = get_ffmpeg_exe()
+    os.rename(path, backup_path)
+    try:
+        cmd = [ffmpeg, "-y", "-hide_banner", "-nostats",
+               "-ss", "%.3f" % removed_front, "-i", backup_path]
+        if dauer:
+            length = dauer - removed_back - removed_front
+            if length > 0:
+                cmd += ["-t", "%.3f" % length]
+        cmd += ["-c", "copy", path]
+        proc = subprocess.run(cmd, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace")
+        if proc.returncode != 0:
+            raise RuntimeError(
+                "ffmpeg konnte nicht schneiden (Code %d): %s"
+                % (proc.returncode, (proc.stderr or "").strip()[-300:]))
+    except Exception:
+        # Sicherheitsnetz: Original wiederherstellen, falls möglich
+        try:
+            if os.path.exists(backup_path):
+                if os.path.exists(path):
+                    os.remove(path)  # unvollständige Teilausgabe verwerfen
+                os.rename(backup_path, path)
+        except OSError:
+            pass
+        raise
+
+    result["status"] = "trimmed"
+    result["backup"] = backup_path
+    result["removed_front"] = removed_front
+    result["removed_back"] = removed_back
+    result["removed_total"] = removed_front + removed_back
+    return result

@@ -180,6 +180,54 @@ check("Zusammenfügen: Listdatei aufgeräumt",
 check("Zusammenfügen: Einzeldateien unverändert",
       all(os.path.getsize(f) > 500 for f in files))
 
+# 9b) Stille-Entfernung (MP3): Erkennung + Schnitt mit 1 s Puffer + Schwelle
+def _make_silence_mp3(path, pre, tone, post):
+    """MP3 mit Stille(pre) + Sinuston(tone) + Stille(post) erzeugen."""
+    cmd = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+           "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo:d=%s" % pre,
+           "-f", "lavfi", "-i",
+           "sine=frequency=440:sample_rate=44100:duration=%s" % tone,
+           "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo:d=%s" % post,
+           "-filter_complex",
+           "[0:a]aformat=sample_rates=44100:channel_layouts=stereo[a0];"
+           "[1:a]aformat=sample_rates=44100:channel_layouts=stereo[a1];"
+           "[2:a]aformat=sample_rates=44100:channel_layouts=stereo[a2];"
+           "[a0][a1][a2]concat=n=3:v=0:a=1[a]",
+           "-map", "[a]", "-codec:a", "libmp3lame", "-b:a", "128k", path]
+    subprocess.run(cmd, check=True)
+
+# Fall 1: 5 s + 3 s + 5 s -> 10 s Stille gesamt (>= 10) -> wird geschnitten
+sil = os.path.join(TMP, "stille test.mp3")
+_make_silence_mp3(sil, "5", "3", "5")
+vorne, hinten, dauer = mt.detect_silence(sil)
+check("Stille erkannt: vorne ca. 5 s (%.2f)" % vorne, abs(vorne - 5.0) < 0.6)
+check("Stille erkannt: hinten ca. 5 s (%.2f)" % hinten, abs(hinten - 5.0) < 0.6)
+sil_backup = os.path.join(TMP, "stille test_original.mp3")
+res = mt.trim_mp3_silence(sil, sil_backup)
+check("Stille-Schnitt: status trimmed", res["status"] == "trimmed")
+check("Stille-Schnitt: Original als _original gesichert (~13 s)",
+      os.path.exists(sil_backup)
+      and abs(MP3(sil_backup).info.length - 13.0) < 1.0)
+check("Stille-Schnitt: geschnittene Datei am alten Pfad (~5 s, %.2f)"
+      % MP3(sil).info.length, abs(MP3(sil).info.length - 5.0) < 0.8)
+vorne2, hinten2, _ = mt.detect_silence(sil)
+check("Stille-Schnitt: je ca. 1 s bleibt (%.2f/%.2f)" % (vorne2, hinten2),
+      abs(vorne2 - 1.0) < 0.6 and abs(hinten2 - 1.0) < 0.6)
+check("Stille-Schnitt: Bericht entfernt ~4 s/~4 s (%.2f/%.2f)"
+      % (res["removed_front"], res["removed_back"]),
+      abs(res["removed_front"] - 4.0) < 0.6 and abs(res["removed_back"] - 4.0) < 0.6)
+
+# Fall 2: 1 s + 3 s + 1 s -> 2 s Stille gesamt (< 10) -> wird NICHT geschnitten
+sil2 = os.path.join(TMP, "stille klein.mp3")
+_make_silence_mp3(sil2, "1", "3", "1")
+sil2_backup = os.path.join(TMP, "stille klein_original.mp3")
+res2 = mt.trim_mp3_silence(sil2, sil2_backup)
+check("Stille-Schwelle: < 10 s -> skipped", res2["status"] == "skipped")
+check("Stille-Schwelle: Original unverändert (kein _original angelegt)",
+      os.path.exists(sil2) and not os.path.exists(sil2_backup))
+check("Stille-Schwelle: Länge unverändert (~5 s, %.2f)" % MP3(sil2).info.length,
+      abs(MP3(sil2).info.length - 5.0) < 0.8)
+
 # 10) Internet-Suche (kann ohne Netzwerk fehlschlagen -> nur informativ)
 try:
     results, info = mt.search("Die drei Fragezeichen")

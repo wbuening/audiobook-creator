@@ -13,7 +13,7 @@ or a folder of MP3 chapters), looks up title, author and cover online
 metadata in place or converts/concatenates the result into an M4B
 audiobook.*
 
-**Aktuelle Version:** 1.0.0
+**Aktuelle Version:** 1.1.0
 
 ## Funktionen
 
@@ -44,6 +44,15 @@ audiobook.*
        schnellen Media-Foundation-Encoder (`aac_mf`, ~60× Echtzeit); steht er
        nicht zur Verfügung, wird automatisch auf den Standard-AAC-Encoder
        zurückgefallen.
+     - **Optional – Stille entfernen:** Eine Checkbox (nur bei MP3-Eingabe)
+       schneidet vorhandene Stille am Anfang und Ende der MP3-Datei weg; es
+       bleiben je **1 Sekunde** Stille erhalten. Geschnitten wird nur, wenn
+       insgesamt **mindestens 10 Sekunden** Stille (vorne + hinten) vorliegen –
+       sonst passiert nichts (Verhalten wie „Funktion aus"). Der Schnitt
+       erfolgt **ohne Re-Kodierung** (Qualität bleibt identisch). Die
+       Originaldatei wird mit Suffix **`_original`** gesichert, die geschnittene
+       Datei trägt den ursprünglichen Namen; im Ergebnis wird die entfernte
+       Stille-Länge ausgegeben.
    - **M4A-Eingabe:** Die Datei wird **umbenannt** (`.m4a` → `.m4b`) und erhält
      die Metadaten – **keine Re-Kodierung**, die Qualität bleibt 1:1.
      Existiert die Zieldatei schon, wird nach Überschreiben /

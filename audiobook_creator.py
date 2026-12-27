@@ -127,10 +127,18 @@ class HoerbuchApp(tk.Tk):
             variable=self.format_var, value="m4b")
         self.m4b_radio.grid(row=1, column=0, columnspan=2, sticky="w",
                             padx=8, pady=2)
+        self.trim_var = tk.BooleanVar(value=False)
+        self.trim_check = ttk.Checkbutton(
+            out,
+            text="Stille am Anfang/Ende entfernen (je 1 s bleibt erhalten; "
+                 "ab 10 s Gesamt-Stille)",
+            variable=self.trim_var)
+        self.trim_check.grid(row=2, column=0, columnspan=2, sticky="w",
+                             padx=8, pady=2)
 
         self.run_btn = ttk.Button(out, text="Verarbeiten",
                                   command=self.start_process)
-        self.run_btn.grid(row=0, column=2, rowspan=2, padx=16, pady=8, sticky="ns")
+        self.run_btn.grid(row=0, column=2, rowspan=3, padx=16, pady=8, sticky="ns")
 
         # --- Fortschritt / Status ---
         self.progress = ttk.Progressbar(self, maximum=100)
@@ -230,6 +238,12 @@ class HoerbuchApp(tk.Tk):
         """MP3-Ausgabe nur bei MP3-Eingabe freigeben; M4B-Beschriftung anpassen."""
         kind = self.input_kind
         self.mp3_radio.config(state="normal" if kind == "mp3" else "disabled")
+        # Stille-Entfernung gibt es nur für MP3-Eingabe
+        if kind == "mp3":
+            self.trim_check.config(state="normal")
+        else:
+            self.trim_check.config(state="disabled")
+            self.trim_var.set(False)
         texts = {
             "mp3": "M4B (Konvertierung zu AAC 128 kbit/s)",
             "m4a": "M4B (Umbenennen + Metadaten, keine Re-Kodierung)",
@@ -391,10 +405,22 @@ class HoerbuchApp(tk.Tk):
             if target is None:
                 return
 
+        # Backup-Pfad für die optionale Stille-Entfernung (nur MP3-Eingabe);
+        # Namenskonflikt wird hier auf dem Main-Thread geklärt.
+        trim_enabled = (kind == "mp3" and self.trim_var.get())
+        backup_path = None
+        if trim_enabled:
+            backup_path = self._resolve_target(
+                mt.make_output_path(src, "_original.mp3"))
+            if backup_path is None:
+                return
+
         self._set_busy(True)
         self.progress.config(mode="determinate", value=0)
 
-        if kind == "mp3" and fmt == "mp3":
+        if trim_enabled:
+            self.set_status("Stille wird analysiert…")
+        elif kind == "mp3" and fmt == "mp3":
             self.set_status("MP3 wird mit Metadaten angereichert…")
         elif kind == "mp3":
             self.set_status("Konvertierung nach M4B gestartet…")
@@ -432,6 +458,28 @@ class HoerbuchApp(tk.Tk):
 
         def worker():
             try:
+                still_info = ""
+                if trim_enabled:
+                    res = mt.trim_mp3_silence(src, backup_path,
+                                              progress_callback=on_progress)
+                    if res["status"] == "trimmed":
+                        still_info = ("\nEntfernte Stille: %.1f s am Anfang, "
+                                      "%.1f s am Ende (gesamt %.1f s)"
+                                      % (res["removed_front"],
+                                         res["removed_back"],
+                                         res["removed_total"]))
+                        still_info += ("\nOriginal gesichert als: %s"
+                                       % res["backup"])
+                        self.after(0, lambda: self.set_status(
+                            "Stille entfernt – Verarbeitung läuft…"))
+                    else:
+                        still_info = ("\nStille-Entfernung übersprungen – nur "
+                                      "%.1f s Stille gefunden (ab %.0f s wird "
+                                      "geschnitten)."
+                                      % (res["total"], mt.SILENCE_MIN_TOTAL))
+                        self.after(0, lambda: self.set_status(
+                            "Zu wenig Stille – Verarbeitung läuft…"))
+
                 if kind == "mp3" and fmt == "mp3":
                     mt.enrich_mp3(src, title_v, author_v, cover)
                     message = ("Fertig! Metadaten und Cover wurden in der "
@@ -458,7 +506,7 @@ class HoerbuchApp(tk.Tk):
                                          cover, progress_callback=on_progress)
                     message = ("Fertig! %d MP3-Dateien wurden zu einer M4B "
                                "zusammengefügt:\n%s" % (len(files), target))
-                self.after(0, lambda m=message: self._done(m))
+                self.after(0, lambda m=message + still_info: self._done(m))
             except Exception as exc:
                 self.after(0, lambda e=exc: self._fail(str(e)))
 
