@@ -59,6 +59,14 @@ if not os.path.exists(MP3_PATH) or os.path.getsize(MP3_PATH) < 1000:
 check("Test-MP3 vorhanden", os.path.getsize(MP3_PATH) > 1000)
 
 app = HoerbuchApp()
+# Regression (v1.1.1): Fenstergröße muss Inhalt + Cover-Reserve fassen,
+# damit Fortschrittsbalken/Statusleiste beim Start immer sichtbar sind.
+app.update_idletasks()
+_geo_wh = app.geometry().split("+")[0].split("-")[0]  # "BREITExHOEHE"
+_geo_h = int(_geo_wh.split("x")[1])
+_min_h = app.winfo_reqheight() + audiobook_creator.COVER_PREVIEW_SIZE[1]
+check("Fensterhöhe fasst Inhalt + Cover-Reserve (%d >= %d)" % (_geo_h, _min_h),
+      _geo_h >= _min_h)
 app.input_kind = "mp3"
 app.input_path = MP3_PATH
 app.query_var.set("Häftling von Freida McFadden")

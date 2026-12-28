@@ -32,8 +32,8 @@ class HoerbuchApp(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("Audiobook Creator %s" % mt.__version__)
-        self.geometry("820x640")
-        self.minsize(700, 560)
+        self.geometry("820x780")
+        self.minsize(760, 700)
 
         self.input_kind = None      # 'mp3' | 'm4a' | 'm4b' | 'dir' | None
         self.input_path = None      # ausgewählte Datei oder das Verzeichnis
@@ -46,6 +46,18 @@ class HoerbuchApp(tk.Tk):
         self._busy = False
 
         self._build_ui()
+        # Fenster an den tatsächlichen Inhaltsbedarf anpassen, damit beim
+        # Start alles sichtbar ist (Fortschrittsbalken + Statusleiste). Der
+        # Bedarf wird zur Laufzeit gemessen (unabhängig von Schrift/DPI) und
+        # um die Höhe des Cover-Bildes (180 px) erweitert, damit auch nach dem
+        # Laden des Covers nichts unten abgeschnitten wird.
+        self.update_idletasks()
+        need_w = self.winfo_reqwidth()
+        need_h = self.winfo_reqheight()
+        self.geometry("%dx%d" % (max(need_w + 24, 820),
+                                 need_h + COVER_PREVIEW_SIZE[1] + 24))
+        self.minsize(max(need_w, 760),
+                     max(need_h + COVER_PREVIEW_SIZE[1], 700))
 
     # ------------------------------------------------------------------ UI
     def _build_ui(self):

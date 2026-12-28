@@ -13,7 +13,7 @@ or a folder of MP3 chapters), looks up title, author and cover online
 metadata in place or converts/concatenates the result into an M4B
 audiobook.*
 
-**Aktuelle Version:** 1.1.0
+**Aktuelle Version:** 1.1.1
 
 ## Funktionen
 

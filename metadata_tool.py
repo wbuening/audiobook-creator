@@ -23,7 +23,7 @@ from mutagen.id3 import APIC, ID3, ID3NoHeaderError, TIT2, TPE1
 from mutagen.mp3 import MP3
 from mutagen.mp4 import MP4, MP4Cover
 
-__version__ = "1.1.0"
+__version__ = "1.1.1"
 
 USER_AGENT = {"User-Agent": "HoerbuchMetadataTool/1.0 (Python)"}
 REQUEST_TIMEOUT = 20  # Sekunden
